@@ -1,0 +1,2 @@
+package android.database;
+public class Cursor { final java.util.List<Object[]> l; int p=-1; public Cursor(java.util.List<Object[]> l){this.l=l;} public boolean moveToNext(){return ++p<l.size();} public boolean moveToFirst(){p=0;return !l.isEmpty();} public String getString(int i){Object o=l.get(p)[i];return o==null?null:o.toString();} public int getInt(int i){return Integer.parseInt(getString(i));} public long getLong(int i){return Long.parseLong(getString(i));} public void close(){} }

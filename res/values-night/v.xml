@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="fond">#111512</color><color name="carte">#1D231F</color><color name="texte">#E9EEE9</color>
+    <color name="doux">#A5B0A7</color><color name="accent">#7FCFA6</color><color name="sur_accent">#0B2A1C</color>
+    <color name="choisi">#274637</color><color name="puce">#2A322C</color>
+    <bool name="clair">false</bool>
+    <style name="Theme.Panier" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:colorPrimary">@color/accent</item>
+        <item name="android:windowBackground">@color/fond</item>
+        <item name="android:statusBarColor">@color/fond</item>
+        <item name="android:navigationBarColor">@color/fond</item>
+    </style>
+</resources>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Panier à liens</string>
+    <color name="fond">#F3F5F1</color><color name="carte">#FFFFFF</color><color name="texte">#1C211D</color>
+    <color name="doux">#5A645C</color><color name="accent">#1F6B4A</color><color name="sur_accent">#FFFFFF</color>
+    <color name="choisi">#CFE6D9</color><color name="puce">#E2E8E1</color>
+    <color name="icone_fond">#1F6B4A</color>
+    <bool name="clair">true</bool>
+    <style name="Theme.Panier" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:colorPrimary">@color/accent</item>
+        <item name="android:windowBackground">@color/fond</item>
+        <item name="android:statusBarColor">@color/fond</item>
+        <item name="android:navigationBarColor">@color/fond</item>
+    </style>
+</resources>
