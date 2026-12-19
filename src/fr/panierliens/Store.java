@@ -6,8 +6,11 @@ import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 import java.io.File;
+import java.io.IOException;
+import java.io.Writer;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,7 +28,7 @@ final class Store extends SQLiteOpenHelper {
     }
 
     private Store(Context c) {
-        super(c, "liens.db", null, 2);
+        super(c, "liens.db", null, 3);
         images = new File(c.getFilesDir(), "images");
         images.mkdirs();
     }
@@ -35,11 +38,30 @@ final class Store extends SQLiteOpenHelper {
                 + "cle TEXT NOT NULL UNIQUE, titre TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', "
                 + "dossier TEXT NOT NULL DEFAULT '', etat INTEGER NOT NULL DEFAULT 0)");
         d.execSQL("CREATE TABLE dossiers(nom TEXT PRIMARY KEY)");
+        version3(d, "Jardin");
     }
 
     /** Version 2 : les recherches déjà enregistrées retrouvent leurs mots à la place du texte du moteur. */
     @Override public void onUpgrade(SQLiteDatabase d, int a, int b) {
-        if (a >= 2) return;
+        if (a < 2) version2(d);
+        if (a < 3) version3(d, "Maraîchage");
+    }
+
+    private void version3(SQLiteDatabase d, String nomJardin) {
+        // cat vide : classement automatique
+        d.execSQL("ALTER TABLE liens ADD COLUMN cat TEXT NOT NULL DEFAULT ''");
+        d.execSQL("CREATE TABLE categories(id TEXT PRIMARY KEY, icone TEXT NOT NULL, nom TEXT NOT NULL, mots TEXT NOT NULL DEFAULT '', "
+                + "visible INTEGER NOT NULL DEFAULT 1, ordre INTEGER NOT NULL DEFAULT 0)");
+        d.execSQL("CREATE TABLE regles(site TEXT PRIMARY KEY, cat TEXT NOT NULL)");
+        for (int i = 0; i < Classeur.BASE.length; i++) {
+            String[] c = Classeur.BASE[i];
+            ContentValues v = new ContentValues();
+            v.put("id", c[0]); v.put("icone", c[1]); v.put("nom", c[0].equals("jardin") ? nomJardin : c[2]); v.put("ordre", i);
+            d.insertWithOnConflict("categories", null, v, SQLiteDatabase.CONFLICT_IGNORE);
+        }
+    }
+
+    private void version2(SQLiteDatabase d) {
         List<String[]> l = new ArrayList<String[]>();
         Cursor c = d.rawQuery("SELECT id,origine FROM liens", null);
         try { while (c.moveToNext()) l.add(new String[]{c.getString(0), c.getString(1)}); } finally { c.close(); }
@@ -130,10 +152,164 @@ final class Store extends SQLiteOpenHelper {
         return n;
     }
 
-    List<Item> tous() { return lire("SELECT id,url,titre,description,dossier,etat FROM liens ORDER BY id", null); }
+    List<Item> tous() {
+        List<Item> r = lire("SELECT id,url,titre,description,dossier,etat,cat FROM liens ORDER BY id", null);
+        Map<String, Categorie> cats = new HashMap<String, Categorie>();
+        Map<String, String> mots = new HashMap<String, String>();
+        for (Categorie c : categories()) if (c.visible) { cats.put(c.id, c); mots.put(c.id, c.mots); }
+        Map<String, String> regles = regles();
+        // Le classement ne change que si le texte du lien ou les catégories changent.
+        String signature = mots.toString();
+        if (!signature.equals(signatureCache) || cache.size() > 5000) { cache.clear(); signatureCache = signature; }
+        for (Item i : r) {
+            String regle = regles.get(i.site());
+            if (!i.cat.isEmpty() && cats.containsKey(i.cat)) i.manuel = true;
+            else if (regle != null && cats.containsKey(regle)) i.cat = regle;
+            else {
+                String k = i.url + "\n" + i.titre + "\n" + i.description, c = cache.get(k);
+                if (c == null) cache.put(k, c = Classeur.classer(i.url, i.titreAffiche(), i.description, mots, cats.keySet()));
+                i.cat = c;
+            }
+            Categorie c = cats.get(i.cat);
+            i.etiquette = c == null ? "📥 À classer" : c.etiquette();
+        }
+        return r;
+    }
+
+    private final Map<String, String> cache = new HashMap<String, String>();
+    private String signatureCache = "";
+
+    static final class Categorie {
+        String id = "", icone = "", nom = "", mots = "";
+        boolean visible = true;
+        String etiquette() { return icone + " " + nom; }
+        boolean fournie() { for (String[] b : Classeur.BASE) if (b[0].equals(id)) return true; return false; }
+    }
+
+    List<Categorie> categories() {
+        List<Categorie> r = new ArrayList<Categorie>();
+        Cursor c = getReadableDatabase().rawQuery("SELECT id,icone,nom,mots,visible FROM categories ORDER BY ordre,nom", null);
+        try {
+            while (c.moveToNext()) {
+                Categorie x = new Categorie();
+                x.id = c.getString(0); x.icone = c.getString(1); x.nom = c.getString(2); x.mots = c.getString(3); x.visible = c.getInt(4) != 0;
+                r.add(x);
+            }
+        } finally { c.close(); }
+        return r;
+    }
+
+    void enregistrer(Categorie x) {
+        ContentValues v = new ContentValues();
+        v.put("icone", x.icone); v.put("nom", x.nom); v.put("mots", x.mots); v.put("visible", x.visible ? 1 : 0);
+        SQLiteDatabase d = getWritableDatabase();
+        if (d.update("categories", v, "id=?", new String[]{x.id}) > 0) return;
+        v.put("id", x.id);
+        v.put("ordre", 100);
+        d.insertWithOnConflict("categories", null, v, SQLiteDatabase.CONFLICT_IGNORE);
+    }
+
+    /** Les liens de la catégorie supprimée repassent en classement automatique. */
+    void supprimerCategorie(String id) {
+        SQLiteDatabase d = getWritableDatabase();
+        ContentValues v = new ContentValues();
+        v.put("cat", "");
+        d.beginTransaction();
+        try {
+            d.update("liens", v, "cat=?", new String[]{id});
+            d.delete("regles", "cat=?", new String[]{id});
+            d.delete("categories", "id=?", new String[]{id});
+            d.setTransactionSuccessful();
+        } finally { d.endTransaction(); }
+    }
+
+    /** Catégorie choisie à la main ; vide pour revenir à l'automatique. */
+    void classer(Collection<Long> ids, String cat) {
+        SQLiteDatabase d = getWritableDatabase();
+        ContentValues v = new ContentValues();
+        v.put("cat", cat);
+        d.beginTransaction();
+        try {
+            for (Long id : ids) maj(id, v);
+            d.setTransactionSuccessful();
+        } finally { d.endTransaction(); }
+    }
+
+    Map<String, String> regles() {
+        Map<String, String> r = new HashMap<String, String>();
+        Cursor c = getReadableDatabase().rawQuery("SELECT site,cat FROM regles", null);
+        try { while (c.moveToNext()) r.put(c.getString(0), c.getString(1)); } finally { c.close(); }
+        return r;
+    }
+
+    /** Retient la catégorie d'un site ; vide pour l'oublier. */
+    void regle(String site, String cat) {
+        SQLiteDatabase d = getWritableDatabase();
+        d.delete("regles", "site=?", new String[]{site});
+        if (cat.isEmpty()) return;
+        ContentValues v = new ContentValues();
+        v.put("site", site); v.put("cat", cat);
+        d.insertWithOnConflict("regles", null, v, SQLiteDatabase.CONFLICT_IGNORE);
+    }
+
+    // ---------- Sauvegarde complète ----------
+
+    int sauvegarder(Writer w, Export.Images images) throws IOException {
+        int n = 1, liens = 0;
+        w.write(Sauvegarde.ligne(Sauvegarde.ENTETE, Sauvegarde.VERSION));
+        for (Categorie c : categories()) { w.write(Sauvegarde.ligne("C", c.id, c.icone, c.nom, c.mots, c.visible ? "1" : "0")); n++; }
+        for (String x : dossiers()) { w.write(Sauvegarde.ligne("D", x)); n++; }
+        for (Map.Entry<String, String> e : regles().entrySet()) { w.write(Sauvegarde.ligne("R", e.getKey(), e.getValue())); n++; }
+        for (Item i : lire("SELECT id,url,titre,description,dossier,etat,cat FROM liens ORDER BY id", null)) {
+            String im = images.base64(i);
+            w.write(Sauvegarde.ligne("L", origine(i.id), i.titre, i.description, i.dossier, i.cat, "" + i.etat, im == null ? "" : im));
+            n++; liens++;
+        }
+        w.write(Sauvegarde.ligne(Sauvegarde.FIN, "" + n));
+        return liens;
+    }
+
+    /**
+     * Ajoute ce qui manque, sans rien effacer ni remplacer dans les liens présents.
+     * Renvoie les images à enregistrer ensuite : numéro du lien -> base64. Les liens sans image ont une valeur vide.
+     */
+    Map<Long, String> restaurer(List<String[]> lignes) {
+        Map<Long, String> r = new LinkedHashMap<Long, String>();
+        SQLiteDatabase d = getWritableDatabase();
+        d.beginTransaction();
+        try {
+            for (String[] l : lignes) {
+                if (l[0].equals("C") && l.length >= 6 && l[1].matches("[a-z0-9]{1,30}")) {
+                    Categorie c = new Categorie();
+                    c.id = l[1]; c.icone = Html.propre(l[2], 16); c.nom = Html.propre(l[3], 40); c.mots = Html.propre(l[4], 500); c.visible = !l[5].equals("0");
+                    if (!c.nom.isEmpty()) enregistrer(c);
+                } else if (l[0].equals("D") && l.length >= 2) {
+                    String x = Html.propre(l[1], 200);
+                    if (!x.isEmpty()) creerDossier(x);
+                } else if (l[0].equals("R") && l.length >= 3) {
+                    if (l[1].length() <= 255 && l[2].matches("[a-z0-9]{1,30}")) regle(l[1], l[2]);
+                } else if (l[0].equals("L") && l.length >= 8) {
+                    if (!Links.estWeb(l[1]) || l[1].length() > Links.MAX_LONGUEUR || Links.extraire(l[1]).isEmpty()) continue;
+                    ContentValues v = new ContentValues();
+                    String cle = Links.cle(l[1]), dossier = Html.propre(l[4], 200);
+                    v.put("cle", cle); v.put("origine", l[1]); v.put("url", Links.nettoyer(l[1]));
+                    v.put("titre", Html.propre(l[2], 200)); v.put("description", Html.propre(l[3], 300));
+                    v.put("dossier", dossier);
+                    v.put("cat", l[5].matches("[a-z0-9]{0,30}") ? l[5] : "");
+                    v.put("etat", l[6].matches("[0-3]") ? Integer.parseInt(l[6]) : Item.LIEN_SEUL);
+                    if (d.insertWithOnConflict("liens", null, v, SQLiteDatabase.CONFLICT_IGNORE) < 0) continue;
+                    if (!dossier.isEmpty()) creerDossier(dossier);
+                    Cursor c = d.rawQuery("SELECT id FROM liens WHERE cle=?", new String[]{cle});
+                    try { if (c.moveToFirst()) r.put(c.getLong(0), l[7]); } finally { c.close(); }
+                }
+            }
+            d.setTransactionSuccessful();
+        } finally { d.endTransaction(); }
+        return r;
+    }
 
     List<Item> aCharger() {
-        return lire("SELECT id,url,titre,description,dossier,etat FROM liens WHERE etat=? ORDER BY id", new String[]{"" + Item.A_CHARGER});
+        return lire("SELECT id,url,titre,description,dossier,etat,cat FROM liens WHERE etat=? ORDER BY id", new String[]{"" + Item.A_CHARGER});
     }
 
     private List<Item> lire(String sql, String[] args) {
@@ -144,6 +320,7 @@ final class Store extends SQLiteOpenHelper {
                 Item i = new Item();
                 i.id = c.getLong(0); i.url = c.getString(1); i.titre = c.getString(2);
                 i.description = c.getString(3); i.dossier = c.getString(4); i.etat = c.getInt(5);
+                i.cat = c.getString(6);
                 r.add(i);
             }
         } finally { c.close(); }

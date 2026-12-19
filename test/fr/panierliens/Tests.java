@@ -108,6 +108,46 @@ public class Tests {
         int tot = 0; List<String> notes = Export.notes(bcp);
         for (String n : notes) { tot += Links.extraire(n).size(); if (n.length() > Export.TAILLE_NOTE) ko++; }
         eg("notes complètes et réimportables", 400, tot);
+
+        Set<String> cats = new HashSet<String>();
+        for (String[] c : Classeur.BASE) cats.add(c[0]);
+        Map<String, String> rien = new HashMap<String, String>();
+        String[][] cl = {
+            {"https://search.brave.com/search?q=semis+de+tomates", "semis de tomates", "Recherche sur Brave", "jardin"},
+            {"https://www.youtube.com/watch?v=dQw4w9WgXcQ", "Réussir ses semis de tomates", "", "jardin"},
+            {"https://www.youtube.com/watch?v=dQw4w9WgXcQ", "Mon voyage au bout du monde", "", "videos"},
+            {"https://m.youtube.com/results?search_query=xyz", "xyz", "Recherche sur YouTube", "videos"},
+            {"https://github.com/a/b", "GitHub - a/b: a free and open-source DAW", "A free and open-source DAW", "logiciels"},
+            {"https://exemple.fr/a", "Dix accords de guitare pour débuter", "", "musique"},
+            {"https://exemple.fr/a", "Tôle acier noire 5 mm - Meilleur prix", "Tôle en acier en vente", "bricolage"},
+            {"https://exemple.fr/a", "Pain au levain sans pétrissage", "Une recette facile", "cuisine"},
+            {"https://www.amazon.fr/dp/123", "Lampe de bureau", "", "achats"},
+            {"https://www.leboncoin.fr/ad/1", "Canapé trois places", "", "achats"},
+            {"https://www.leboncoin.fr/recherche?text=motoculteur", "motoculteur", "Recherche sur leboncoin.fr", "jardin"},
+            {"https://exemple.fr/a", "Débuter en photographie argentique", "", "photo"},
+            {"https://www.lemonde.fr/x", "Un titre quelconque", "", "actus"},
+            {"https://exemple.fr/12", "Le ciel de janvier à l'œil nu", "Les planètes visibles ce mois-ci", ""},
+            {"https://exemple.fr/12", "Bienvenue", "", ""},
+            {"https://exemple.fr/12", "Semi-remorque en panne", "", ""}};
+        for (String[] c : cl) eg("catégorie " + c[1], c[3], Classeur.classer(c[0], c[1], c[2], rien, cats));
+        Set<String> sans = new HashSet<String>(cats); sans.remove("jardin");
+        eg("catégorie masquée", "", Classeur.classer("https://exemple.fr/", "Le potager", "", rien, sans));
+        cats.add("p1");
+        eg("catégorie perso", "p1", Classeur.classer("https://exemple.fr/", "Poser une Ruche au printemps", "", Collections.singletonMap("p1", "ruche, abeille"), cats));
+        eg("généralistes", true, Classeur.generaliste("m.youtube.com") && Classeur.generaliste("fr.wikipedia.org") && Classeur.generaliste("amazon.fr") && Classeur.generaliste("maps.google.com") && !Classeur.generaliste("exemple.fr"));
+        for (int n = 0; n < 20000; n++) {
+            StringBuilder s = new StringBuilder();
+            for (int k = r.nextInt(30); k > 0; k--) s.append(m[r.nextInt(m.length)]);
+            Classeur.classer("https://a.fr/" + s, s.toString(), s.toString(), rien, cats);
+        }
+        ok++;
+
+        String[] piege = {"L", "a\tb\\t\nc\r", "", "🌱 é\\"};
+        String f = Sauvegarde.ligne(Sauvegarde.ENTETE, "1") + Sauvegarde.ligne(piege);
+        List<String[]> lu = Sauvegarde.lire(new StringReader(f + Sauvegarde.ligne("FIN", "2")));
+        eg("sauvegarde fidèle", Arrays.asList(piege), Arrays.asList(lu.get(0)));
+        for (String mauvais : new String[]{"", "bonjour", "bonjour\n", f, f + "FIN\t3\n", f.replace("\t1\n", "\t9\n") + "FIN\t2\n", f + "FIN\t2"})
+            try { Sauvegarde.lire(new StringReader(mauvais)); ko++; System.out.println("ECHEC sauvegarde acceptée : " + mauvais); } catch (IOException e) { ok++; }
         System.out.println(ok + " réussis, " + ko + " échoués");
         if (x.length > 0) { Writer w = new OutputStreamWriter(new FileOutputStream(x[0]), "UTF-8"); w.write(doc); w.close(); }
         System.exit(ko == 0 ? 0 : 1);

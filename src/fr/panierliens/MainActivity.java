@@ -37,6 +37,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.io.ByteArrayOutputStream;
@@ -58,7 +59,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity implements Loader.Ecoute {
-    private static final int MAX_TEXTE = 200000, HTML = 1, CSV = 2;
+    private static final int MAX_TEXTE = 200000, HTML = 1, CSV = 2, SAUVER = 3, RESTAURER = 4;
     private static final String TOUS = "\u0000tous";
 
     private Store store;
@@ -74,6 +75,16 @@ public final class MainActivity extends Activity implements Loader.Ecoute {
     private long[] aExporter = new long[0];
     private String version = "";
 
+    /** Accueil en grandes cases, et façon de regrouper : catégories ou dossiers. */
+    private boolean cases = true, parDossier;
+    private List<Store.Categorie> cats = new ArrayList<Store.Categorie>();
+    private List<String> dossiers = new ArrayList<String>();
+
+    private ScrollView vueCases;
+    private LinearLayout grille;
+    private ListView vueListe;
+    private HorizontalScrollView puceDefilement;
+    private EditText champ;
     private TextView titre, info, vide;
     private LinearLayout puces, barre;
     private final Liste liste = new Liste();
@@ -91,6 +102,8 @@ public final class MainActivity extends Activity implements Loader.Ecoute {
         if (etat != null) {
             aRecevoir = etat.getString("aRecevoir");
             filtre = etat.getString("filtre", TOUS);
+            cases = etat.getBoolean("cases", true);
+            parDossier = etat.getBoolean("parDossier");
             long[] x = etat.getLongArray("aExporter");
             if (x != null) aExporter = x;
             if (aRecevoir != null) recevoir(aRecevoir);
@@ -114,6 +127,8 @@ public final class MainActivity extends Activity implements Loader.Ecoute {
         super.onSaveInstanceState(b);
         b.putString("aRecevoir", aRecevoir);
         b.putString("filtre", filtre);
+        b.putBoolean("cases", cases);
+        b.putBoolean("parDossier", parDossier);
         b.putLongArray("aExporter", aExporter);
     }
 
@@ -147,7 +162,7 @@ public final class MainActivity extends Activity implements Loader.Ecoute {
         final List<String> noms = new ArrayList<String>();
         noms.add("");
         noms.addAll(store.dossiers());
-        final String[] dossier = {filtre.equals(TOUS) ? "" : filtre};
+        final String[] dossier = {parDossier && !filtre.equals(TOUS) ? filtre : ""};
         LinearLayout v = colonne();
         v.setPadding(dp(24), dp(12), dp(24), 0);
         v.addView(texte(pluriel(nouveaux.size(), "nouveau lien", "nouveaux liens")
@@ -176,6 +191,7 @@ public final class MainActivity extends Activity implements Loader.Ecoute {
                         aRecevoir = null;
                         int n = store.ajouter(nouveaux, dossier[0], apercus.isChecked());
                         filtre = TOUS;
+                        cases = true;
                         recharger();
                         if (apercus.isChecked()) loader.lancer();
                         recharger();
@@ -211,7 +227,7 @@ public final class MainActivity extends Activity implements Loader.Ecoute {
         haut.addView(plus); haut.addView(exp, marge(8, 0, 0, 0));
         r.addView(haut);
 
-        EditText q = new EditText(this);
+        EditText q = champ = new EditText(this);
         q.setHint("Rechercher");
         q.setSingleLine();
         q.setTextSize(16);
@@ -224,12 +240,12 @@ public final class MainActivity extends Activity implements Loader.Ecoute {
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void afterTextChanged(Editable e) {
                 recherche = e.toString().trim().toLowerCase(Locale.FRENCH);
-                filtrer();
+                afficher();
             }
         });
         r.addView(q, marge(16, 4, 16, 4));
 
-        HorizontalScrollView h = new HorizontalScrollView(this);
+        HorizontalScrollView h = puceDefilement = new HorizontalScrollView(this);
         h.setHorizontalScrollBarEnabled(false);
         puces = new LinearLayout(this);
         puces.setPadding(dp(16), dp(6), dp(8), dp(6));
@@ -237,7 +253,7 @@ public final class MainActivity extends Activity implements Loader.Ecoute {
         r.addView(h);
 
         FrameLayout centre = new FrameLayout(this);
-        ListView l = new ListView(this);
+        ListView l = vueListe = new ListView(this);
         l.setDivider(null);
         l.setSelector(android.R.color.transparent);
         l.setClipToPadding(false);
@@ -253,6 +269,11 @@ public final class MainActivity extends Activity implements Loader.Ecoute {
             @Override public boolean onItemLongClick(AdapterView<?> a, View v, int p, long id) { basculer(id); return true; }
         });
         centre.addView(l, new FrameLayout.LayoutParams(-1, -1));
+        grille = colonne();
+        grille.setPadding(dp(11), 0, dp(11), dp(16));
+        vueCases = new ScrollView(this);
+        vueCases.addView(grille);
+        centre.addView(vueCases, new FrameLayout.LayoutParams(-1, -1));
         vide = texte("", 16, R.color.doux);
         vide.setGravity(Gravity.CENTER);
         vide.setPadding(dp(32), 0, dp(32), dp(40));
@@ -262,14 +283,15 @@ public final class MainActivity extends Activity implements Loader.Ecoute {
         barre = new LinearLayout(this);
         barre.setPadding(dp(12), dp(8), dp(12), dp(8));
         barre.setBackgroundColor(getColor(R.color.carte));
-        String[] actions = {"Tout", "Ranger", "Exporter", "Supprimer"};
+        String[] actions = {"Tout", "Catégorie", "Dossier", "Exporter", "Supprimer"};
         for (int i = 0; i < actions.length; i++) {
             final int n = i;
             TextView b = bouton(actions[i], false);
-            b.setPadding(dp(4), dp(12), dp(4), dp(12));
+            b.setPadding(0, dp(12), 0, dp(12));
+            b.setTextSize(12);
             b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { action(n); } });
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
-            p.setMargins(dp(3), 0, dp(3), 0);
+            p.setMargins(dp(2), 0, dp(2), 0);
             barre.addView(b, p);
         }
         r.addView(barre);
@@ -278,55 +300,144 @@ public final class MainActivity extends Activity implements Loader.Ecoute {
         l.requestFocus();
     }
 
+    /** Relit la base puis redessine : grandes cases (accueil) ou liste. */
     private void recharger() {
         tous = store.tous();
-        List<String> d = store.dossiers();
-        if (!filtre.equals(TOUS) && !filtre.isEmpty() && !d.contains(filtre)) filtre = TOUS;
-        puces.removeAllViews();
-        puce("Tous", TOUS);
-        if (!d.isEmpty()) puce("Sans dossier", "");
-        for (String x : d) puce(x, x);
-        TextView n = bouton("+ Dossier", false);
-        n.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                nouveauDossier(new Choix() { @Override public void dossier(String x) { filtre = x; recharger(); } });
-            }
-        });
-        puces.addView(n, marge(0, 0, 8, 0));
+        cats = new ArrayList<Store.Categorie>();
+        for (Store.Categorie c : store.categories()) if (c.visible) cats.add(c);
+        Store.Categorie x = new Store.Categorie();
+        x.icone = "📥"; x.nom = "À classer";
+        cats.add(x);
+        dossiers = store.dossiers();
+        if (!filtre.equals(TOUS) && !filtre.isEmpty()) {
+            boolean existe = parDossier && dossiers.contains(filtre);
+            if (!parDossier) for (Store.Categorie c : cats) existe |= c.id.equals(filtre);
+            if (!existe) { filtre = TOUS; cases = true; }
+        }
         Set<Long> existe = new HashSet<Long>();
         for (Item i : tous) existe.add(i.id);
         choisis.retainAll(existe);
+        afficher();
+    }
+
+    private boolean accueil() { return cases && recherche.isEmpty() && !tous.isEmpty(); }
+
+    private void afficher() {
+        puces.removeAllViews();
+        if (accueil()) {
+            onglet("Catégories", !parDossier, new Runnable() { @Override public void run() { aller(true, false, TOUS); } });
+            onglet("Dossiers", parDossier, new Runnable() { @Override public void run() { aller(true, true, TOUS); } });
+            onglet("Liste", false, new Runnable() { @Override public void run() { aller(false, parDossier, TOUS); } });
+            construireCases();
+        } else if (!tous.isEmpty()) {
+            if (!cases) onglet("‹ Accueil", false, new Runnable() { @Override public void run() { aller(true, parDossier, TOUS); } });
+            puce("Tous", TOUS);
+            if (parDossier) {
+                puce("Sans dossier", "");
+                for (String d : dossiers) puce("📁 " + d, d);
+            } else for (Store.Categorie c : cats) if (compter(c.id) > 0 || c.id.equals(filtre)) puce(c.etiquette(), c.id);
+        }
         filtrer();
     }
 
-    private void puce(String nom, final String valeur) {
+    private void aller(boolean c, boolean d, String f) {
+        boolean change = !f.equals(filtre) || c != cases;
+        cases = c; parDossier = d; filtre = f;
+        choisis.clear();
+        afficher();
+        if (change) { vueListe.setSelection(0); puceDefilement.scrollTo(0, 0); }
+    }
+
+    private int compter(String valeur) {
         int n = 0;
-        for (Item i : tous) if (valeur.equals(TOUS) || i.dossier.equals(valeur)) n++;
-        TextView b = bouton(nom + "  " + n, filtre.equals(valeur));
-        b.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { filtre = valeur; choisis.clear(); recharger(); }
+        for (Item i : tous) if (valeur.equals(TOUS) || (parDossier ? i.dossier : i.cat).equals(valeur)) n++;
+        return n;
+    }
+
+    private void onglet(String nom, boolean actif, final Runnable r) {
+        TextView b = bouton((actif ? "✓ " : "") + nom, actif);
+        b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { r.run(); } });
+        puces.addView(b, marge(0, 0, 8, 0));
+    }
+
+    private void puce(String nom, final String valeur) {
+        onglet(nom + "  " + compter(valeur), filtre.equals(valeur), new Runnable() {
+            @Override public void run() { aller(false, parDossier, valeur); }
         });
-        if (!valeur.equals(TOUS) && !valeur.isEmpty()) b.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override public boolean onLongClick(View v) {
-                confirmer("Supprimer le dossier « " + valeur + " » ?", "Ses liens seront gardés dans « Sans dossier ».", "Supprimer", new Runnable() {
-                    @Override public void run() { store.supprimerDossier(valeur); filtre = TOUS; recharger(); }
-                });
-                return true;
+    }
+
+    private void construireCases() {
+        grille.removeAllViews();
+        List<View> l = new ArrayList<View>();
+        if (parDossier) {
+            l.add(uneCase("📂", "Sans dossier", "", null));
+            for (final String d : dossiers) l.add(uneCase("📁", d, d, new Runnable() {
+                @Override public void run() {
+                    confirmer("Supprimer le dossier « " + d + " » ?", "Ses liens seront gardés dans « Sans dossier ».", "Supprimer", new Runnable() {
+                        @Override public void run() { store.supprimerDossier(d); recharger(); }
+                    });
+                }
+            }));
+        } else for (final Store.Categorie c : cats) l.add(uneCase(c.icone, c.nom, c.id, c.id.isEmpty() ? null : new Runnable() {
+            @Override public void run() { gererCategorie(c); }
+        }));
+        LinearLayout plus = tuile("＋", parDossier ? "Nouveau" : "Nouvelle", parDossier ? "dossier" : "catégorie");
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(14));
+        g.setStroke(dp(2), getColor(R.color.doux), dp(6), dp(4));
+        plus.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33888888), g, forme(R.color.carte, 14)));
+        plus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (parDossier) nouveauDossier(new Choix() { @Override public void dossier(String x) { recharger(); } });
+                else nouvelleCategorie();
             }
         });
-        puces.addView(b, marge(0, 0, 8, 0));
+        l.add(plus);
+        for (int i = 0; i < l.size(); i += 2) {
+            LinearLayout r = new LinearLayout(this);
+            for (int k = i; k < i + 2; k++) {
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1);
+                p.setMargins(dp(5), dp(5), dp(5), dp(5));
+                r.addView(k < l.size() ? l.get(k) : new View(this), p);
+            }
+            grille.addView(r, new LinearLayout.LayoutParams(-1, -2));
+        }
+    }
+
+    private LinearLayout tuile(String icone, String nom, String detail) {
+        LinearLayout t = colonne();
+        t.setPadding(dp(14), dp(12), dp(14), dp(12));
+        TextView a = texte(icone, 28, R.color.texte), b = texte(nom, 16, R.color.texte);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setSingleLine();
+        b.setEllipsize(TextUtils.TruncateAt.END);
+        t.addView(a); t.addView(b, marge(0, 4, 0, 1)); t.addView(texte(detail, 13, R.color.doux));
+        return t;
+    }
+
+    private View uneCase(String icone, String nom, final String valeur, final Runnable appuiLong) {
+        LinearLayout t = tuile(icone, nom, pluriel(compter(valeur), "lien", "liens"));
+        t.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33888888), forme(R.color.carte, 14), null));
+        t.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { aller(false, parDossier, valeur); } });
+        if (appuiLong != null) t.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) { appuiLong.run(); return true; }
+        });
+        return t;
     }
 
     private void filtrer() {
         visibles = new ArrayList<Item>();
         for (Item i : tous) {
-            if (!filtre.equals(TOUS) && !i.dossier.equals(filtre)) continue;
+            if (!filtre.equals(TOUS) && !(parDossier ? i.dossier : i.cat).equals(filtre)) continue;
             if (!recherche.isEmpty() && !(i.titreAffiche() + " " + i.description + " " + i.url).toLowerCase(Locale.FRENCH).contains(recherche)) continue;
             visibles.add(i);
         }
+        boolean a = accueil();
+        vueCases.setVisibility(a ? View.VISIBLE : View.GONE);
+        vueListe.setVisibility(a ? View.GONE : View.VISIBLE);
         liste.notifyDataSetChanged();
-        vide.setVisibility(visibles.isEmpty() ? View.VISIBLE : View.GONE);
-        vide.setText(tous.isEmpty() ? "Ton panier est vide.\n\nDans Brave, sélectionne tes onglets, touche Partager, puis choisis « Panier à liens »."
+        vide.setVisibility(!a && visibles.isEmpty() ? View.VISIBLE : View.GONE);
+        vide.setText(tous.isEmpty() ? "Ton panier est vide.\n\nDans ton navigateur, sélectionne tes onglets, touche Partager, puis choisis « Panier à liens ».\n\nTu as une sauvegarde ? Touche Exporter, puis Restaurer."
                 : "Aucun lien ici.");
         int r = loader.restants();
         titre.setText(choisis.isEmpty() ? "Panier à liens" : pluriel(choisis.size(), "choisi", "choisis"));
@@ -337,7 +448,10 @@ public final class MainActivity extends Activity implements Loader.Ecoute {
     private void basculer(long id) { if (!choisis.remove(id)) choisis.add(id); filtrer(); }
 
     @Override public void onBackPressed() {
-        if (choisis.isEmpty()) super.onBackPressed(); else { choisis.clear(); filtrer(); }
+        if (!choisis.isEmpty()) { choisis.clear(); filtrer(); }
+        else if (!recherche.isEmpty()) champ.setText("");
+        else if (!cases && !tous.isEmpty()) aller(true, parDossier, TOUS);
+        else super.onBackPressed();
     }
 
     private void action(int n) {
@@ -348,8 +462,9 @@ public final class MainActivity extends Activity implements Loader.Ecoute {
             choisis.clear();
             if (!complet) for (Item i : visibles) choisis.add(i.id);
             filtrer();
-        } else if (n == 1) ranger(ids);
-        else if (n == 2) {
+        } else if (n == 1) classer(ids, null);
+        else if (n == 2) ranger(ids);
+        else if (n == 3) {
             List<Item> l = new ArrayList<Item>();
             for (Item i : tous) if (choisis.contains(i.id)) l.add(i);
             exporter(l);
@@ -357,7 +472,7 @@ public final class MainActivity extends Activity implements Loader.Ecoute {
     }
 
     private final class Ligne {
-        ImageView image; TextView lettre, titre, site, desc; LinearLayout carte; long id;
+        ImageView image; TextView lettre, titre, site, desc, cat; LinearLayout carte; long id;
     }
 
     private final class Liste extends BaseAdapter {
@@ -371,7 +486,8 @@ public final class MainActivity extends Activity implements Loader.Ecoute {
             final Ligne l = (Ligne) v.getTag();
             final Item i = visibles.get(p);
             l.id = i.id;
-            l.titre.setText(i.titreAffiche());
+            l.titre.setText((choisis.contains(i.id) ? "✓ " : "") + i.titreAffiche());
+            l.cat.setText(i.etiquette);
             l.site.setText(i.site() + (i.etat == Item.ECHEC ? " · aperçu indisponible" : i.etat == Item.A_CHARGER ? " · chargement…" : ""));
             l.desc.setText(i.description);
             l.desc.setVisibility(i.description.isEmpty() ? View.GONE : View.VISIBLE);
@@ -439,6 +555,21 @@ public final class MainActivity extends Activity implements Loader.Ecoute {
         l.site.setMaxLines(1);
         l.site.setEllipsize(TextUtils.TruncateAt.END);
         t.addView(l.titre); t.addView(l.site); t.addView(l.desc);
+        // Toucher l'étiquette suffit pour corriger la catégorie.
+        l.cat = texte("", 12, R.color.texte);
+        l.cat.setSingleLine();
+        l.cat.setPadding(dp(10), dp(6), dp(10), dp(6));
+        l.cat.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33888888), forme(R.color.puce, 12), null));
+        l.cat.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                for (Item i : tous) if (i.id == l.id) {
+                    if (choisis.isEmpty()) classer(Collections.singletonList(i.id), i); else basculer(i.id);
+                    return;
+                }
+            }
+        });
+        l.cat.setFocusable(false);
+        t.addView(l.cat, marge(0, 6, 0, 0));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
         p.setMargins(dp(12), 0, 0, 0);
         l.carte.addView(t, p);
@@ -457,17 +588,18 @@ public final class MainActivity extends Activity implements Loader.Ecoute {
     }
 
     private void menu(final Item i) {
-        String[] a = {"Ouvrir", "Copier le lien", "Partager", "Ranger dans un dossier", "Changer le titre", "Voir le lien d'origine", "Recharger l'aperçu", "Supprimer"};
+        String[] a = {"Ouvrir", "Copier le lien", "Partager", "Changer de catégorie", "Ranger dans un dossier", "Changer le titre", "Voir le lien d'origine", "Recharger l'aperçu", "Supprimer"};
         new AlertDialog.Builder(this).setTitle(i.titreAffiche()).setItems(a, new DialogInterface.OnClickListener() {
             @Override public void onClick(DialogInterface d, int w) {
                 switch (w) {
                     case 0: ouvrir(i); break;
                     case 1: copier(i.url); break;
                     case 2: partager(i.titreAffiche() + "\n" + i.url); break;
-                    case 3: ranger(Collections.singletonList(i.id)); break;
-                    case 4: renommer(i); break;
-                    case 5: lienComplet(i); break;
-                    case 6: rechargerApercu(i); break;
+                    case 3: classer(Collections.singletonList(i.id), i); break;
+                    case 4: ranger(Collections.singletonList(i.id)); break;
+                    case 5: renommer(i); break;
+                    case 6: lienComplet(i); break;
+                    case 7: rechargerApercu(i); break;
                     default: supprimer(Collections.singletonList(i.id));
                 }
             }
@@ -521,6 +653,178 @@ public final class MainActivity extends Activity implements Loader.Ecoute {
     private void ranger(final Collection<Long> ids) {
         choisirDossier("Ranger dans", new Choix() {
             @Override public void dossier(String d) { store.deplacer(ids, d); choisis.clear(); recharger(); }
+        });
+    }
+
+    // ---------- Catégories ----------
+
+    private interface Numero { void choisi(int n); }
+
+    /** Boutons en colonnes ; celui qui est choisi porte une coche. */
+    private View boutons(final String[] noms, int colonnes, final int depart, final Numero suite) {
+        LinearLayout r = colonne();
+        final TextView[] b = new TextView[noms.length];
+        LinearLayout l = null;
+        for (int i = 0; i < (noms.length + colonnes - 1) / colonnes * colonnes; i++) {
+            if (i % colonnes == 0) r.addView(l = new LinearLayout(this), new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+            p.setMargins(dp(4), dp(4), dp(4), dp(4));
+            if (i >= noms.length) { l.addView(new View(this), p); continue; }
+            final int n = i;
+            b[i] = bouton("", false);
+            b[i].setPadding(dp(6), dp(8), dp(6), dp(8));
+            b[i].setEllipsize(TextUtils.TruncateAt.END);
+            b[i].setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { cocher(b, noms, n); suite.choisi(n); }
+            });
+            l.addView(b[i], p);
+        }
+        cocher(b, noms, depart);
+        return r;
+    }
+
+    private void cocher(TextView[] b, String[] noms, int choisi) {
+        for (int i = 0; i < b.length; i++) {
+            b[i].setText((i == choisi ? "✓ " : "") + noms[i]);
+            b[i].setTextColor(getColor(i == choisi ? R.color.sur_accent : R.color.texte));
+            b[i].setBackground(new RippleDrawable(ColorStateList.valueOf(0x33888888), forme(i == choisi ? R.color.accent : R.color.puce, 22), null));
+        }
+    }
+
+    /** un : le lien concerné s'il est seul, sinon null. */
+    private void classer(final Collection<Long> ids, final Item un) {
+        final List<Store.Categorie> l = new ArrayList<Store.Categorie>();
+        for (Store.Categorie c : cats) if (!c.id.isEmpty()) l.add(c);
+        if (l.isEmpty()) { dire("Crée d'abord une catégorie."); return; }
+        String[] noms = new String[l.size()];
+        final int[] choix = {-1};
+        for (int i = 0; i < noms.length; i++) {
+            noms[i] = l.get(i).etiquette();
+            if (un != null && un.cat.equals(l.get(i).id)) choix[0] = i;
+        }
+        LinearLayout v = colonne();
+        v.setPadding(dp(16), dp(10), dp(16), 0);
+        if (un != null) {
+            TextView t = texte(un.titreAffiche(), 14, R.color.doux);
+            t.setMaxLines(2);
+            t.setEllipsize(TextUtils.TruncateAt.END);
+            t.setPadding(dp(8), 0, dp(8), dp(8));
+            v.addView(t);
+        }
+        v.addView(boutons(noms, 2, choix[0], new Numero() { @Override public void choisi(int n) { choix[0] = n; } }));
+        final CheckBox retenir = new CheckBox(this);
+        final String site = un == null ? "" : un.site();
+        if (!site.isEmpty()) {
+            boolean large = Classeur.generaliste(site);
+            retenir.setText("S'en souvenir pour " + site + (large ? "\nDéconseillé : on y trouve des pages sur tous les sujets." : "\nSes autres liens iront aussi dans cette catégorie, sauf ceux classés à la main."));
+            retenir.setTextColor(getColor(R.color.texte));
+            retenir.setChecked(!large);
+            v.addView(retenir, marge(0, 10, 0, 0));
+        }
+        ScrollView s = new ScrollView(this);
+        s.addView(v);
+        AlertDialog.Builder d = new AlertDialog.Builder(this).setTitle(un == null ? "Classer " + pluriel(ids.size(), "lien", "liens") : "Classer dans…").setView(s)
+                .setNegativeButton("Annuler", null)
+                .setPositiveButton("Classer", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface x, int w) {
+                        if (choix[0] < 0) { dire("Aucune catégorie choisie."); return; }
+                        String c = l.get(choix[0]).id;
+                        store.classer(ids, c);
+                        if (!site.isEmpty() && retenir.isChecked()) store.regle(site, c);
+                        choisis.clear();
+                        recharger();
+                    }
+                });
+        if (un == null || un.manuel || store.regles().containsKey(site)) d.setNeutralButton("Automatique", new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface x, int w) {
+                store.classer(ids, "");
+                if (!site.isEmpty()) store.regle(site, "");
+                choisis.clear();
+                recharger();
+            }
+        });
+        d.show();
+    }
+
+    private void gererCategorie(final Store.Categorie c) {
+        final boolean fournie = c.fournie();
+        new AlertDialog.Builder(this).setTitle(c.etiquette())
+                .setItems(new String[]{"Renommer", "Changer l'icône", "Mots qui la désignent", fournie ? "Masquer" : "Supprimer"}, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        if (w == 0) saisir("Nom de la catégorie", c.nom, 40, false, "Enregistrer", new Choix() {
+                            @Override public void dossier(String t) { c.nom = t; store.enregistrer(c); recharger(); }
+                        });
+                        else if (w == 1) choisirIcone(c);
+                        else if (w == 2) motsCategorie(c);
+                        else if (fournie) confirmer("Masquer « " + c.nom + " » ?", "Ses liens seront reclassés ailleurs. Tu pourras la réafficher avec « + Nouvelle catégorie ».", "Masquer", new Runnable() {
+                            @Override public void run() { c.visible = false; store.enregistrer(c); recharger(); }
+                        });
+                        else confirmer("Supprimer « " + c.nom + " » ?", "Ses liens sont gardés et seront reclassés automatiquement.", "Supprimer", new Runnable() {
+                            @Override public void run() { store.supprimerCategorie(c.id); recharger(); }
+                        });
+                    }
+                }).show();
+    }
+
+    private void motsCategorie(final Store.Categorie c) {
+        final EditText e = new EditText(this);
+        e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(500)});
+        e.setText(c.mots);
+        e.setHint("ruche, abeille, miel");
+        e.setMaxLines(5);
+        LinearLayout v = colonne();
+        v.setPadding(dp(24), dp(8), dp(24), 0);
+        v.addView(texte("Sépare les mots par des virgules. Un lien qui les contient ira plutôt dans « " + c.nom + " ».", 14, R.color.doux));
+        v.addView(e, new LinearLayout.LayoutParams(-1, -2));
+        new AlertDialog.Builder(this).setTitle("Mots de " + c.etiquette()).setView(v).setNegativeButton("Annuler", null)
+                .setPositiveButton("Enregistrer", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { c.mots = Html.propre(e.getText().toString(), 500); store.enregistrer(c); recharger(); }
+                }).show();
+    }
+
+    private void choisirIcone(final Store.Categorie c) {
+        final String[] i = ("🌱 🥕 🐝 🐔 🌳 ☀️ 🎵 🎸 🎹 🎨 📷 🎬 💻 🤖 🎮 🔬 🔧 🏠 🚗 🚲 🛒 💶 🍳 🍷 📰 📚 🎓 💼 ⚽ ✈️ 🏔️ ❤️ 🩺 👶 🐶 ⭐").split(" ");
+        final AlertDialog[] d = new AlertDialog[1];
+        ScrollView s = new ScrollView(this);
+        s.setPadding(dp(12), dp(8), dp(12), 0);
+        s.addView(boutons(i, 5, java.util.Arrays.asList(i).indexOf(c.icone), new Numero() {
+            @Override public void choisi(int n) { c.icone = i[n]; store.enregistrer(c); recharger(); if (d[0] != null) d[0].dismiss(); }
+        }));
+        d[0] = new AlertDialog.Builder(this).setTitle("Icône de « " + c.nom + " »").setView(s).setNegativeButton("Fermer", null).show();
+    }
+
+    private void nouvelleCategorie() {
+        final List<Store.Categorie> masquees = new ArrayList<Store.Categorie>();
+        for (Store.Categorie c : store.categories()) if (!c.visible) masquees.add(c);
+        if (masquees.isEmpty()) { creerCategorie(); return; }
+        String[] a = new String[masquees.size() + 1];
+        a[0] = "+ Créer une catégorie";
+        for (int i = 1; i < a.length; i++) a[i] = "Réafficher " + masquees.get(i - 1).etiquette();
+        new AlertDialog.Builder(this).setTitle("Catégories").setItems(a, new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int w) {
+                if (w == 0) { creerCategorie(); return; }
+                Store.Categorie c = masquees.get(w - 1);
+                c.visible = true;
+                store.enregistrer(c);
+                recharger();
+            }
+        }).show();
+    }
+
+    private void creerCategorie() {
+        saisir("Nouvelle catégorie", "", 40, false, "Créer", new Choix() {
+            @Override public void dossier(String n) {
+                for (Store.Categorie c : store.categories()) if (c.visible && c.nom.equalsIgnoreCase(n)) { dire("Cette catégorie existe déjà."); return; }
+                Store.Categorie c = new Store.Categorie();
+                c.id = "p" + Long.toString(System.currentTimeMillis(), 36);
+                c.nom = n;
+                c.icone = "⭐";
+                // Son propre nom sert de premier mot pour le classement automatique.
+                c.mots = n.replace(",", " ");
+                store.enregistrer(c);
+                recharger();
+                choisirIcone(c);
+            }
         });
     }
 
@@ -591,12 +895,15 @@ public final class MainActivity extends Activity implements Loader.Ecoute {
     // ---------- Export ----------
 
     private void exporter(final List<Item> l) {
-        if (l.isEmpty()) { dire("Rien à exporter."); return; }
         final List<Item> copie = new ArrayList<Item>(l);
-        new AlertDialog.Builder(this).setTitle("Exporter " + pluriel(l.size(), "lien", "liens"))
-                .setItems(new String[]{"Texte court (Keep, message…)", "Document avec miniatures (.html)", "Tableur (.csv)"}, new DialogInterface.OnClickListener() {
+        new AlertDialog.Builder(this).setTitle(l.isEmpty() ? "Exporter ou restaurer" : "Exporter " + pluriel(l.size(), "lien", "liens"))
+                .setItems(new String[]{"Texte court (Keep, message…)", "Document avec miniatures (.html)", "Tableur (.csv)", "💾 Sauvegarde complète du panier", "♻️ Restaurer une sauvegarde"}, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
-                        if (w == 0) notes(copie); else fichier(copie, w);
+                        if (w == 4) choisirSauvegarde();
+                        else if (w == 3 ? tous.isEmpty() : copie.isEmpty()) dire("Rien à exporter.");
+                        else if (w == 0) notes(copie);
+                        else if (w == 3) creerFichier(SAUVER, "application/octet-stream", "sauvegarde-" + new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new Date()) + ".panier");
+                        else fichier(copie, w);
                     }
                 }).show();
     }
@@ -614,16 +921,26 @@ public final class MainActivity extends Activity implements Loader.Ecoute {
     private void fichier(List<Item> l, int type) {
         aExporter = new long[l.size()];
         for (int i = 0; i < aExporter.length; i++) aExporter[i] = l.get(i).id;
-        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType(type == HTML ? "text/html" : "text/csv")
-                .putExtra(Intent.EXTRA_TITLE, type == HTML ? "mes-liens.html" : "mes-liens.csv");
+        creerFichier(type, type == HTML ? "text/html" : "text/csv", type == HTML ? "mes-liens.html" : "mes-liens.csv");
+    }
+
+    private void choisirSauvegarde() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+        try { startActivityForResult(i, RESTAURER); } catch (ActivityNotFoundException e) { dire("Aucune appli de fichiers trouvée."); }
+    }
+
+    private void creerFichier(int type, String mime, String nom) {
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime).putExtra(Intent.EXTRA_TITLE, nom);
         try { startActivityForResult(i, type); } catch (ActivityNotFoundException e) { dire("Enregistrement impossible sur cet appareil."); }
     }
 
     @Override protected void onActivityResult(final int type, int res, Intent data) {
         super.onActivityResult(type, res, data);
-        if (res != RESULT_OK || data == null || data.getData() == null || type != HTML && type != CSV) return;
+        if (res != RESULT_OK || data == null || data.getData() == null) return;
         final Uri cible = data.getData();
+        if (type == SAUVER) { sauvegarder(cible); return; }
+        if (type == RESTAURER) { restaurer(cible); return; }
+        if (type != HTML && type != CSV) return;
         Set<Long> ids = new HashSet<Long>();
         for (long x : aExporter) ids.add(x);
         final List<Item> l = new ArrayList<Item>();
@@ -644,6 +961,59 @@ public final class MainActivity extends Activity implements Loader.Ecoute {
                 catch (OutOfMemoryError e) { message = "Trop d'images d'un coup : exporte dossier par dossier."; }
                 final String m = message;
                 runOnUiThread(new Runnable() { @Override public void run() { dire(m); } });
+            }
+        });
+    }
+
+    private void enFond(final java.util.concurrent.Callable<String> c) {
+        dire("En cours…");
+        fond.execute(new Runnable() {
+            @Override public void run() {
+                String m;
+                try { m = c.call(); }
+                catch (Exception e) { m = "Ça n'a pas marché. Rien n'a été modifié dans ton panier."; }
+                catch (OutOfMemoryError e) { m = "Fichier trop gros pour ce téléphone."; }
+                final String x = m;
+                runOnUiThread(new Runnable() { @Override public void run() { dire(x); recharger(); loader.lancer(); } });
+            }
+        });
+    }
+
+    private void sauvegarder(final Uri cible) {
+        enFond(new java.util.concurrent.Callable<String>() {
+            @Override public String call() throws Exception {
+                OutputStream o = getContentResolver().openOutputStream(cible, "wt");
+                if (o == null) throw new IOException("fichier fermé");
+                java.io.Writer w = new java.io.BufferedWriter(new java.io.OutputStreamWriter(o, "UTF-8"));
+                try {
+                    int n = store.sauvegarder(w, new Export.Images() { @Override public String base64(Item i) { return MainActivity.this.base64(i.id); } });
+                    w.flush();
+                    return pluriel(n, "lien sauvegardé", "liens sauvegardés") + ", avec les images, catégories et dossiers.";
+                } finally { w.close(); }
+            }
+        });
+    }
+
+    private void restaurer(final Uri source) {
+        confirmer("Restaurer cette sauvegarde ?", "Les liens manquants seront ajoutés. Ceux déjà présents ne changent pas. Les réglages des catégories seront ceux de la sauvegarde.", "Restaurer", new Runnable() {
+            @Override public void run() {
+                enFond(new java.util.concurrent.Callable<String>() {
+                    @Override public String call() throws Exception {
+                        java.io.InputStream in = getContentResolver().openInputStream(source);
+                        if (in == null) throw new IOException("fichier fermé");
+                        List<String[]> lignes;
+                        try { lignes = Sauvegarde.lire(new java.io.InputStreamReader(in, "UTF-8")); }
+                        catch (IOException e) { return "Ce fichier n'est pas une sauvegarde complète du Panier à liens. Rien n'a été modifié."; }
+                        finally { in.close(); }
+                        Map<Long, String> r = store.restaurer(lignes);
+                        for (Map.Entry<Long, String> e : r.entrySet()) {
+                            if (e.getValue().isEmpty()) continue;
+                            try { Loader.enregistrer(store.image(e.getKey()), Base64.decode(e.getValue(), Base64.DEFAULT)); }
+                            catch (IllegalArgumentException x) { /* image abîmée : le lien reste */ }
+                        }
+                        return r.isEmpty() ? "Tous les liens étaient déjà là." : pluriel(r.size(), "lien restauré", "liens restaurés") + ".";
+                    }
+                });
             }
         });
     }

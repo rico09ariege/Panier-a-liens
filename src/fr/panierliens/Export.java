@@ -24,9 +24,9 @@ final class Export {
     }
 
     static String csv(List<Item> l) {
-        StringBuilder b = new StringBuilder("\ufeffTitre;Site;Description;Dossier;Lien\r\n");
+        StringBuilder b = new StringBuilder("\ufeffTitre;Site;Description;Catégorie;Dossier;Lien\r\n");
         for (Item i : l) b.append(cel(i.titreAffiche())).append(';').append(cel(i.site())).append(';')
-                .append(cel(i.description)).append(';').append(cel(i.dossier)).append(';').append(cel(i.url)).append("\r\n");
+                .append(cel(i.description)).append(';').append(cel(i.etiquette)).append(';').append(cel(i.dossier)).append(';').append(cel(i.url)).append("\r\n");
         return b.toString();
     }
 
@@ -57,7 +57,7 @@ final class Export {
                 b.append("<div>");
                 if (Links.estWeb(i.url)) b.append("<a rel=\"noopener noreferrer\" href=\"").append(ech(i.url)).append("\">").append(ech(i.titreAffiche())).append("</a>");
                 else b.append(ech(i.titreAffiche()));
-                b.append("<p class=\"s\">").append(ech(i.site())).append("</p>");
+                b.append("<p class=\"s\">").append(ech(i.site())).append(i.etiquette.isEmpty() ? "" : " · " + ech(i.etiquette)).append("</p>");
                 if (!i.description.isEmpty()) b.append("<p>").append(ech(i.description)).append("</p>");
                 b.append("</div></article>");
             }

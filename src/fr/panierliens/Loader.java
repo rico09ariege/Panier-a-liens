@@ -87,9 +87,14 @@ final class Loader {
 
     private boolean image(long id, String url) {
         if (url.isEmpty()) return false;
+        try { return enregistrer(store.image(id), Net.charger(url, Net.MAX_IMAGE, false).octets); }
+        catch (IOException e) { return false; }
+        catch (OutOfMemoryError e) { return false; }
+    }
+
+    static boolean enregistrer(File f, byte[] o) {
         Bitmap b = null;
         try {
-            byte[] o = Net.charger(url, Net.MAX_IMAGE, false).octets;
             BitmapFactory.Options op = new BitmapFactory.Options();
             op.inJustDecodeBounds = true;
             BitmapFactory.decodeByteArray(o, 0, o.length, op);
@@ -105,7 +110,7 @@ final class Loader {
             Canvas c = new Canvas(net);
             c.drawColor(Color.WHITE);
             c.drawBitmap(b, 0, 0, null);
-            File f = store.image(id), t = new File(f.getPath() + ".tmp");
+            File t = new File(f.getPath() + ".tmp");
             FileOutputStream s2 = new FileOutputStream(t);
             boolean ok;
             try { ok = net.compress(Bitmap.CompressFormat.JPEG, 82, s2); } finally { s2.close(); }

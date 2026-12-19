@@ -1,5 +1,12 @@
 # Versions
 
+## 1.3
+- Accueil en grandes cases : catégories ou dossiers
+- Catégories automatiques, calculées sur le téléphone, sans IA ni réseau
+- Correction en deux touches, que l'appli peut retenir pour un site
+- Catégories à renommer, masquer ou créer, avec leurs propres mots
+- Sauvegarde complète et restauration
+
 ## 1.2
 - Les recherches sont vérifiées à chaque ouverture
 - Numéro de version affiché
