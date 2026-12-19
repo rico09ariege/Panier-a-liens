@@ -28,7 +28,7 @@ final class Store extends SQLiteOpenHelper {
     }
 
     private Store(Context c) {
-        super(c, "liens.db", null, 3);
+        super(c, "liens.db", null, 4);
         images = new File(c.getFilesDir(), "images");
         images.mkdirs();
     }
@@ -45,6 +45,23 @@ final class Store extends SQLiteOpenHelper {
     @Override public void onUpgrade(SQLiteDatabase d, int a, int b) {
         if (a < 2) version2(d);
         if (a < 3) version3(d, "Maraîchage");
+        else if (a < 4) ajouterCategoriesFournies(d, "Maraîchage");
+        if (a < 4) renettoyer(d);
+    }
+
+    /** Retire les codes publicitaires reconnus depuis la dernière version. */
+    private void renettoyer(SQLiteDatabase d) {
+        List<String[]> l = new ArrayList<String[]>();
+        Cursor c = d.rawQuery("SELECT id,origine FROM liens", null);
+        try { while (c.moveToNext()) l.add(new String[]{c.getString(0), c.getString(1)}); } finally { c.close(); }
+        for (String[] x : l) {
+            ContentValues v = new ContentValues();
+            v.put("url", Links.nettoyer(x[1]));
+            d.update("liens", v, "id=?", new String[]{x[0]});
+            v = new ContentValues();
+            v.put("cle", Links.cle(x[1]));
+            d.updateWithOnConflict("liens", v, "id=?", new String[]{x[0]}, SQLiteDatabase.CONFLICT_IGNORE);
+        }
     }
 
     private void version3(SQLiteDatabase d, String nomJardin) {
@@ -53,6 +70,11 @@ final class Store extends SQLiteOpenHelper {
         d.execSQL("CREATE TABLE categories(id TEXT PRIMARY KEY, icone TEXT NOT NULL, nom TEXT NOT NULL, mots TEXT NOT NULL DEFAULT '', "
                 + "visible INTEGER NOT NULL DEFAULT 1, ordre INTEGER NOT NULL DEFAULT 0)");
         d.execSQL("CREATE TABLE regles(site TEXT PRIMARY KEY, cat TEXT NOT NULL)");
+        ajouterCategoriesFournies(d, nomJardin);
+    }
+
+    /** N'ajoute que celles qui manquent : noms et icônes déjà personnalisés ne changent pas. */
+    private void ajouterCategoriesFournies(SQLiteDatabase d, String nomJardin) {
         for (int i = 0; i < Classeur.BASE.length; i++) {
             String[] c = Classeur.BASE[i];
             ContentValues v = new ContentValues();

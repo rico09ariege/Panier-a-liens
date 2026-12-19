@@ -21,6 +21,8 @@ public class Tests {
         eg("pas de lien", 0, Links.extraire("javascript:alert(1) file:///etc/passwd http:// https://").size());
         eg("majuscules", 1, Links.extraire("HTTPS://EXEMPLE.FR/A").size());
         eg("youtube garde v", "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10", Links.nettoyer("https://www.youtube.com/watch?v=dQw4w9WgXcQ&si=abc&t=10"));
+        eg("codes pub", "https://a.fr/p?v=1", Links.nettoyer("https://a.fr/p?v=1&gad_source=1&gad_campaignid=22&ad_id=120244337124150686"));
+        eg("vraie annonce", "https://a.fr/p?ad_id=12345", Links.nettoyer("https://a.fr/p?ad_id=12345"));
         eg("si conservé ailleurs", "https://a.fr/?si=1", Links.nettoyer("https://a.fr/?si=1"));
         eg("text fragment", "https://a.fr/x", Links.nettoyer("https://a.fr/x#:~:text=abc"));
         eg("doublon youtube", Links.cle("https://youtu.be/dQw4w9WgXcQ?si=z"), Links.cle("https://m.youtube.com/watch?v=dQw4w9WgXcQ"));
@@ -115,7 +117,7 @@ public class Tests {
         String[][] cl = {
             {"https://search.brave.com/search?q=semis+de+tomates", "semis de tomates", "Recherche sur Brave", "jardin"},
             {"https://www.youtube.com/watch?v=dQw4w9WgXcQ", "Réussir ses semis de tomates", "", "jardin"},
-            {"https://www.youtube.com/watch?v=dQw4w9WgXcQ", "Mon voyage au bout du monde", "", "videos"},
+            {"https://www.youtube.com/watch?v=dQw4w9WgXcQ", "Mon drôle de dimanche", "", "videos"},
             {"https://m.youtube.com/results?search_query=xyz", "xyz", "Recherche sur YouTube", "videos"},
             {"https://github.com/a/b", "GitHub - a/b: a free and open-source DAW", "A free and open-source DAW", "logiciels"},
             {"https://exemple.fr/a", "Dix accords de guitare pour débuter", "", "musique"},
@@ -128,6 +130,16 @@ public class Tests {
             {"https://www.lemonde.fr/x", "Un titre quelconque", "", "actus"},
             {"https://exemple.fr/12", "Le ciel de janvier à l'œil nu", "Les planètes visibles ce mois-ci", ""},
             {"https://exemple.fr/12", "Bienvenue", "", ""},
+            {"https://exemple.fr/", "Courroies, Roulements, Joints - Transmission mécanique", "", "bricolage"},
+            {"https://exemple.fr/p", "Isolateur de batterie double 12 V pour camping-car", "", "bricolage"},
+            {"https://exemple.fr/products/a", "Huile de sésame - 5 Litres", "", "cuisine"},
+            {"https://exemple.fr/a", "Crochet ficelle propylène", "", "bricolage"},
+            {"https://exemple.fr/products/pantalon-de-travail", "Pantalon d'extérieur imperméable", "", "bricolage"},
+            {"https://ter.sncf.com/x", "Train touristique en hiver à 5€", "", "voyages"},
+            {"https://exemple.fr/products", "Nos modèles", "", "achats"},
+            {"https://boutique.exemple.fr/offre", "", "", "achats"},
+            {"https://exemple.fr/balle?shopping=true", "Balle de gymnastique", "", "achats"},
+            {"https://exemple.fr/production/x", "Nos modèles", "", ""},
             {"https://exemple.fr/12", "Semi-remorque en panne", "", ""}};
         for (String[] c : cl) eg("catégorie " + c[1], c[3], Classeur.classer(c[0], c[1], c[2], rien, cats));
         Set<String> sans = new HashSet<String>(cats); sans.remove("jardin");

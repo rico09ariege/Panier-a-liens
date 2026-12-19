@@ -1,5 +1,11 @@
 # Versions
 
+## 1.4
+- Nouvelle catégorie Voyages
+- Vocabulaire enrichi : mécanique, électricité, quincaillerie, vêtements de travail, épicerie
+- Pages de vente reconnues à la forme de leur lien
+- Davantage de codes publicitaires retirés des liens
+
 ## 1.3
 - Accueil en grandes cases : catégories ou dossiers
 - Catégories automatiques, calculées sur le téléphone, sans IA ni réseau

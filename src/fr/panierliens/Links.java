@@ -15,7 +15,7 @@ final class Links {
 
     private static final Set<String> SUIVI = new HashSet<String>(Arrays.asList(
             "fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "yclid", "twclid", "ttclid",
-            "igshid", "igsh", "mc_cid", "mc_eid", "srsltid", "_hsenc", "_hsmi", "mkt_tok",
+            "igshid", "igsh", "mc_cid", "mc_eid", "srsltid", "gad_source", "gad_campaignid", "sc_intcmp", "_hsenc", "_hsmi", "mkt_tok",
             "oly_anon_id", "oly_enc_id", "vero_id", "wickedid", "at_medium", "at_campaign"));
 
     private static final Set<String> GOOGLE_UTILES = new HashSet<String>(Arrays.asList("q", "tbm", "udm", "tbs", "start", "hl"));
@@ -185,6 +185,8 @@ final class Links {
             boolean suivi = nom.startsWith("utm_") || SUIVI.contains(nom)
                     || nom.equals("si") && (site.equals("youtu.be") || site.equals("youtube.com")
                         || site.equals("m.youtube.com") || site.equals("open.spotify.com"));
+            // Codes de publicité Facebook : de très longs numéros. Un « ad_id » court peut être une vraie annonce.
+            if (nom.equals("ad_id") || nom.equals("adset_id") || nom.equals("campaign_id")) suivi = p.matches("[^=]*=[0-9]{15,}");
             // Les liens de recherche Google traînent des dizaines de codes inutiles.
             if (google) suivi = !GOOGLE_UTILES.contains(nom);
             else if (site.equals("search.brave.com") && nom.equals("source")) suivi = true;
